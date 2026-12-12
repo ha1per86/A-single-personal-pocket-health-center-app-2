@@ -1,4 +1,4 @@
-const CACHE_NAME = "lechilkagpt-v46-cache";
+const CACHE_NAME = "lechilkagpt-v46-cache-1";
 const ASSETS = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", (event) => {
