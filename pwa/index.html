@@ -1114,4 +1114,448 @@
         ctx.setLineDash([]);
         ctx.fillStyle = "#6B7280";
         ctx.textAlign = "right";
-        ctx.fillText(v.toFixed(2).padStart(5, "0"), padL
+        ctx.fillText(v.toFixed(2).padStart(5, "0"), padL - 6, y + 3);
+      }
+
+      const n = entries.length;
+      const pts = entries.map((e, idx) => {
+        const x = n === 1 ? padL + plotW / 2 : padL + (idx / (n - 1)) * plotW;
+        const normY = (Number(e.value || 0) - minV) / (maxV - minV);
+        const y = padT + plotH * (1 - normY);
+        return { x, y, e };
+      });
+
+      if (pts.length >= 2) {
+        ctx.strokeStyle = "#0F9D76";
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        pts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+        ctx.stroke();
+      }
+
+      pts.forEach((p, idx) => {
+        const valStr = Number(p.e.value || 0).toFixed(2).padStart(5, "0");
+        const dtStr = String(p.e.datetime || "");
+        const shortDt = dtStr.length >= 16 ? dtStr.slice(5, 11) : dtStr;
+
+        ctx.fillStyle = "#FFFFFF";
+        ctx.strokeStyle = "#0F9D76";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#111827";
+        ctx.font = "bold 10px 'Segoe UI', sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(valStr, p.x, p.y - 8);
+
+        if (n <= 5 || idx === 0 || idx === n - 1 || idx % Math.max(1, Math.floor(n / 3)) === 0) {
+          ctx.fillStyle = "#6B7280";
+          ctx.font = "10px 'Segoe UI', sans-serif";
+          ctx.fillText(shortDt, p.x, h - padB + 14);
+        }
+      });
+    }
+
+    function saveGlucoseEntry() {
+      const rawVal = document.getElementById("glucoseVal").value.trim().replace(",", ".");
+      const rawDt = document.getElementById("glucoseDt").value.trim();
+      const ctx = document.getElementById("glucoseCtx").value;
+      const note = document.getElementById("glucoseNote").value.trim();
+
+      const val = Number(rawVal);
+      if (!rawVal || Number.isNaN(val) || val <= 0 || val > 50) {
+        return showToast("Укажите уровень глюкозы числом от 0 до 50 ммоль/л.");
+      }
+      const parsedDt = parseRuDateTime(rawDt);
+      if (!parsedDt) {
+        return showToast("Введите дату и время в формате ДД.ММ.ГГГГ ЧЧ:ММ.");
+      }
+
+      currentUser.glucose_logs.push({
+        value: Number(val.toFixed(2)),
+        datetime: formatRuDateTime(parsedDt),
+        context: ctx,
+        note
+      });
+      persistCurrentUser();
+      document.getElementById("glucoseVal").value = "";
+      document.getElementById("glucoseNote").value = "";
+      renderGlucose(true);
+      showToast(`Замер ${val.toFixed(2).padStart(5, "0")} ммоль/л сохранён.`);
+    }
+
+    /* Электронная медкарта */
+    function renderMedcard() {
+      document.getElementById("medDiseases").value = currentUser.diseases || "";
+      const lines = [
+        `Пациент: ${currentUser.fio || ""}`,
+        `СНИЛС: ${currentUser.snils || ""}`,
+        `Болезни: ${currentUser.diseases || "Не указаны"}`,
+        "-".repeat(32),
+        "Результаты обследований:"
+      ];
+      const exams = currentUser.exams || [];
+      if (exams.length) {
+        [...exams].reverse().forEach(ex => {
+          let row = `• [${ex.date || ""}] ${ex.title || ""}: ${ex.result || ""}`;
+          if (ex.note) row += ` (${ex.note})`;
+          lines.push(row);
+        });
+      } else {
+        lines.push("Обследований пока нет. Заполните форму выше и нажмите «Сохранить запись».");
+      }
+      document.getElementById("medcardHistory").textContent = lines.join("\n");
+    }
+
+    function saveMedcardEntry() {
+      const diseases = document.getElementById("medDiseases").value.trim();
+      const title = document.getElementById("medExamTitle").value.trim();
+      const result = document.getElementById("medExamResult").value.trim();
+      const note = document.getElementById("medExamNote").value.trim();
+
+      if (!diseases) return showToast("Укажите заболевания пациента.");
+
+      if (!title && !result) {
+        currentUser.diseases = diseases;
+        persistCurrentUser();
+        renderMedcard();
+        return showToast("Данные о болезнях обновлены.");
+      }
+      if (!title) return showToast("Укажите название обследования.");
+      if (!result) return showToast("Укажите результат обследования.");
+
+      currentUser.diseases = diseases;
+      currentUser.exams.push({
+        date: formatTodayDate(),
+        title,
+        result,
+        note
+      });
+      persistCurrentUser();
+      document.getElementById("medExamTitle").value = "";
+      document.getElementById("medExamResult").value = "";
+      document.getElementById("medExamNote").value = "";
+      renderMedcard();
+      showToast("Запись об обследовании добавлена.");
+    }
+
+    /* Шаги */
+    function renderSteps(setDefaultDt = false) {
+      const dtInput = document.getElementById("stepsDt");
+      if (setDefaultDt || !dtInput.value.trim()) dtInput.value = formatNowDt();
+
+      const entries = currentUser.steps_logs || [];
+      const box = document.getElementById("stepsHistory");
+      if (!entries.length) {
+        box.textContent = "Записей о шагах пока нет. Введите количество шагов выше и нажмите «Сохранить шаги».";
+        return;
+      }
+      const total = entries.reduce((s, e) => s + (parseInt(e.steps, 10) || 0), 0);
+      const lines = [`Всего шагов: ${total}\n` + "-".repeat(32)];
+      [...entries].reverse().forEach(e => {
+        let line = `[${e.datetime || ""}] ${parseInt(e.steps, 10) || 0} шагов`;
+        if (e.note) line += ` (${e.note})`;
+        lines.push(line);
+      });
+      box.textContent = lines.join("\n");
+    }
+
+    function saveStepsEntry() {
+      const countRaw = document.getElementById("stepsCount").value.trim().replace(/\s+/g, "");
+      const dtRaw = document.getElementById("stepsDt").value.trim();
+      const note = document.getElementById("stepsNote").value.trim();
+
+      if (!/^\d+$/.test(countRaw) || parseInt(countRaw, 10) <= 0) {
+        return showToast("Введите количество шагов положительным целым числом.");
+      }
+      const parsedDt = parseRuDateTime(dtRaw);
+      if (!parsedDt) {
+        return showToast("Введите дату и время в формате ДД.ММ.ГГГГ ЧЧ:ММ.");
+      }
+
+      currentUser.steps_logs.push({
+        steps: parseInt(countRaw, 10),
+        datetime: formatRuDateTime(parsedDt),
+        note
+      });
+      persistCurrentUser();
+      document.getElementById("stepsCount").value = "";
+      document.getElementById("stepsNote").value = "";
+      renderSteps(true);
+      showToast(`Запись (${parseInt(countRaw, 10)} шагов) сохранена.`);
+    }
+
+    /* Сон */
+    function renderSleep(setDefaultDt = false) {
+      const startInput = document.getElementById("sleepStart");
+      const endInput = document.getElementById("sleepEnd");
+      if (setDefaultDt) {
+        const now = new Date();
+        if (!startInput.value.trim()) {
+          const prev = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+          prev.setHours(23, 0, 0, 0);
+          startInput.value = formatRuDateTime(prev);
+        }
+        if (!endInput.value.trim()) {
+          endInput.value = formatRuDateTime(now);
+        }
+      }
+
+      const entries = currentUser.sleep_logs || [];
+      const box = document.getElementById("sleepHistory");
+      if (!entries.length) {
+        box.textContent = "Записей о сне пока нет. Укажите время когда уснул и когда встал выше.";
+        return;
+      }
+      const avgMin = Math.round(entries.reduce((s, e) => s + (parseInt(e.duration_min, 10) || 0), 0) / entries.length);
+      const lines = [`Средний сон: ${formatDurationMinutes(avgMin)}\n` + "-".repeat(32)];
+      [...entries].reverse().forEach(e => {
+        let line = `[${e.sleep_dt || ""} -> ${e.wake_dt || ""}] ${formatDurationMinutes(e.duration_min || 0)}`;
+        if (e.note) line += ` (${e.note})`;
+        lines.push(line);
+      });
+      box.textContent = lines.join("\n");
+    }
+
+    function saveSleepEntry() {
+      const startDt = parseRuDateTime(document.getElementById("sleepStart").value);
+      if (!startDt) return showToast("Укажите время когда уснул в формате ДД.ММ.ГГГГ ЧЧ:ММ.");
+      const endDt = parseRuDateTime(document.getElementById("sleepEnd").value);
+      if (!endDt) return showToast("Укажите время когда встал в формате ДД.ММ.ГГГГ ЧЧ:ММ.");
+      if (endDt <= startDt) return showToast("Время пробуждения должно быть позже времени засыпания.");
+
+      const durationMin = Math.floor((endDt - startDt) / 60000);
+      const note = document.getElementById("sleepNote").value.trim();
+
+      currentUser.sleep_logs.push({
+        sleep_dt: formatRuDateTime(startDt),
+        wake_dt: formatRuDateTime(endDt),
+        duration_min: durationMin,
+        note
+      });
+      persistCurrentUser();
+      document.getElementById("sleepNote").value = "";
+      renderSleep(false);
+      showToast(`Запись о сне (${formatDurationMinutes(durationMin)}) сохранена.`);
+    }
+
+    /* Профиль */
+    function renderUserProfile() {
+      const u = ensureUserDefaults(currentUser);
+      document.getElementById("profName").value = u.name || "";
+      document.getElementById("profSurname").value = u.surname || "";
+      document.getElementById("profPhone").value = u.phone || "";
+      document.getElementById("profCountry").value = u.country || "";
+      document.getElementById("profCity").value = u.city || "";
+      document.getElementById("profAddress").value = u.registration || "";
+      document.getElementById("profAllergy").value = u.allergy || "Нет";
+
+      const rems = u.reminders || [];
+      document.getElementById("notifMeta").textContent = `${rems.length} нап. ›`;
+
+      const remLines = rems.length
+        ? rems.map(r => `  • [${r.time || ""}] ${r.title || ""} (${r.repeat || "Ежедневно"})${r.note ? ` [${r.note}]` : ""}`).join("\n")
+        : "  Нет напоминаний";
+
+      document.getElementById("userProfileCardBox").textContent =
+        `ФИО: ${u.fio || ""}\n` +
+        `СНИЛС: ${u.snils || ""}\n` +
+        `Телефон: ${u.phone || ""}\n` +
+        `Страна: ${u.country || ""}\n` +
+        `Город: ${u.city || ""}\n` +
+        `Прописка: ${u.registration || ""}\n` +
+        `Аллергия: ${u.allergy || "Нет"}\n` +
+        `Уведомления:\n${remLines}`;
+    }
+
+    function saveUserProfile() {
+      const phone = document.getElementById("profPhone").value.trim();
+      const phoneDigits = phone.replace(/\D/g, "");
+      if (!phone || phoneDigits.length < 7 || !/^[0-9+\-() ]+$/.test(phone)) {
+        return showToast("Поле «Телефон» заполнено неверно.");
+      }
+      const country = validateText(document.getElementById("profCountry").value, "Страна", "- ");
+      if (!country) return;
+      const city = validateText(document.getElementById("profCity").value, "Город проживания", "- ");
+      if (!city) return;
+      const address = validateText(document.getElementById("profAddress").value, "Прописка", "- ,.0123456789/№");
+      if (!address) return;
+
+      const allergyRaw = document.getElementById("profAllergy").value.trim();
+      const allergy = allergyRaw || "Нет";
+      for (const ch of allergy) {
+        if (!/[\p{L}]/u.test(ch) && !"- ,.0123456789()".includes(ch)) {
+          return showToast("Поле «Аллергия» заполнено неверно.");
+        }
+      }
+
+      currentUser.phone = phone;
+      currentUser.country = country;
+      currentUser.city = city;
+      currentUser.registration = address;
+      currentUser.allergy = allergy;
+
+      persistCurrentUser();
+      refreshTopbar();
+      renderUserProfile();
+      showToast("Личные данные профиля обновлены.");
+    }
+
+    /* Уведомления */
+    function renderReminders() {
+      const rems = currentUser.reminders || [];
+      const box = document.getElementById("remindersHistory");
+      if (!rems.length) {
+        box.textContent = "Напоминаний пока нет. Заполните форму выше и нажмите «Добавить напоминание».";
+        return;
+      }
+      box.textContent = rems.map((r, i) =>
+        `${i + 1}. [${r.time || ""}] ${r.title || ""} • ${r.repeat || "Ежедневно"}${r.note ? ` (${r.note})` : ""}`
+      ).join("\n");
+    }
+
+    function addReminderEntry() {
+      const title = document.getElementById("remTitle").value.trim();
+      const timeRaw = document.getElementById("remTime").value.trim().replace(".", ":");
+      const repeat = document.getElementById("remRepeat").value;
+      const note = document.getElementById("remNote").value.trim();
+
+      if (!title) return showToast("Введите текст напоминания.");
+      const tm = /^(\d{1,2}):(\d{2})$/.exec(timeRaw);
+      if (!tm) return showToast("Введите время в формате ЧЧ:ММ (например: 08:30 или 20:00).");
+      const hh = parseInt(tm[1], 10);
+      const mm = parseInt(tm[2], 10);
+      if (hh > 23 || mm > 59) return showToast("Некорректное время.");
+
+      const formattedTime = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+      currentUser.reminders.push({ time: formattedTime, title, repeat, note });
+      currentUser.reminders.sort((a, b) => (a.time || "").localeCompare(b.time || ""));
+      persistCurrentUser();
+
+      document.getElementById("remTitle").value = "";
+      document.getElementById("remTime").value = "";
+      document.getElementById("remNote").value = "";
+      renderReminders();
+      showToast("Напоминание добавлено.");
+    }
+
+    function clearReminders() {
+      if (!currentUser.reminders?.length) return;
+      if (!confirm("Удалить все напоминания?")) return;
+      currentUser.reminders = [];
+      persistCurrentUser();
+      renderReminders();
+      showToast("Напоминания очищены.");
+    }
+
+    /* Выписка .txt и бэкап .json */
+    function buildProfileTxt(u) {
+      ensureUserDefaults(u);
+      const examsBlock = u.exams.length
+        ? u.exams.map(it => `  - [${it.date || ""}] ${it.title || ""}: ${it.result || ""}${it.note ? ` [${it.note}]` : ""}`).join("\n")
+        : "  Нет записей об обследованиях.";
+      const foodBlock = u.food_diary.length
+        ? u.food_diary.map(e => `  - [${e.time || ""}] ${e.meal_type || ""} — ${e.dish || ""} (${e.calories || 0} ккал)${e.note ? ` [${e.note}]` : ""}`).join("\n")
+        : "  Записей в дневнике питания пока нет.";
+      const glucoseBlock = u.glucose_logs.length
+        ? u.glucose_logs.map(g => `  - [${g.datetime || ""}] ${Number(g.value || 0).toFixed(2)} ммоль/л${g.context ? ` (${g.context})` : ""}${g.note ? ` [${g.note}]` : ""}`).join("\n")
+        : "  Записей об уровне глюкозы пока нет.";
+      const stepsBlock = u.steps_logs.length
+        ? u.steps_logs.map(s => `  - [${s.datetime || ""}] ${parseInt(s.steps, 10) || 0} шагов${s.note ? ` [${s.note}]` : ""}`).join("\n")
+        : "  Записей о шагах пока нет.";
+      const sleepBlock = u.sleep_logs.length
+        ? u.sleep_logs.map(sl => `  - Уснул: ${sl.sleep_dt || ""} -> Встал: ${sl.wake_dt || ""} (${formatDurationMinutes(sl.duration_min || 0)})${sl.note ? ` [${sl.note}]` : ""}`).join("\n")
+        : "  Записей о сне пока нет.";
+      const remBlock = u.reminders.length
+        ? u.reminders.map(r => `  - [${r.time || ""}] ${r.title || ""} (Повтор: ${r.repeat || "Ежедневно"})${r.note ? ` [${r.note}]` : ""}`).join("\n")
+        : "  Напоминаний пока нет.";
+
+      return (
+        "ЭЛЕКТРОННАЯ МЕДКАРТА\n" +
+        "========================================\n" +
+        `ФИО:         ${u.fio || ""}\n` +
+        `Имя:         ${u.name || ""}\n` +
+        `Фамилия:     ${u.surname || ""}\n` +
+        `СНИЛС:       ${u.snils || ""}\n` +
+        `Телефон:     ${u.phone || ""}\n` +
+        `Страна:      ${u.country || ""}\n` +
+        `Город:       ${u.city || ""}\n` +
+        `Прописка:    ${u.registration || ""}\n` +
+        `Аллергия:    ${u.allergy || "Нет"}\n` +
+        `Заболевания: ${u.diseases || ""}\n` +
+        "----------------------------------------\n" +
+        `РЕЗУЛЬТАТЫ ОБСЛЕДОВАНИЙ:\n${examsBlock}\n` +
+        "----------------------------------------\n" +
+        `ДНЕВНИК ПИТАНИЯ:\n${foodBlock}\n` +
+        "----------------------------------------\n" +
+        `ТРЕКЕР ГЛЮКОЗЫ:\n${glucoseBlock}\n` +
+        "----------------------------------------\n" +
+        `СЧЁТЧИК ШАГОВ:\n${stepsBlock}\n` +
+        "----------------------------------------\n" +
+        `ВРЕМЯ СНА:\n${sleepBlock}\n` +
+        "----------------------------------------\n" +
+        `УМНЫЕ УВЕДОМЛЕНИЯ:\n${remBlock}\n` +
+        "========================================\n"
+      );
+    }
+
+    function triggerDownload(filename, content, mime = "text/plain;charset=utf-8") {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function downloadProfileTxt() {
+      if (!currentUser) return;
+      const safeName = `${currentUser.surname || ""}_${currentUser.name || ""}_${currentUser.snils_digits || ""}`
+        .replace(/[\\/:*?"<>|]/g, "").trim() || "profile";
+      triggerDownload(`${safeName}.txt`, buildProfileTxt(currentUser));
+      showToast("Выписка (.txt) скачана.");
+    }
+
+    function exportJsonBackup() {
+      if (!currentUser) return;
+      triggerDownload(`lechilkagpt_${currentUser.snils_digits}_${formatTodayDate()}.json`, JSON.stringify(currentUser, null, 2), "application/json");
+      showToast("Резервная копия (.json) скачана.");
+    }
+
+    function importJsonBackup(ev) {
+      const file = ev.target.files[0];
+      if (!file || !currentUser) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(reader.result);
+          currentUser = ensureUserDefaults({
+            ...currentUser,
+            ...data,
+            snils: currentUser.snils,
+            snils_digits: currentUser.snils_digits,
+            password_hash: currentUser.password_hash
+          });
+          persistCurrentUser();
+          renderUserProfile();
+          showToast("Данные профиля восстановлены из .json.");
+        } catch {
+          showToast("Ошибка чтения .json файла.");
+        }
+      };
+      reader.readAsText(file);
+      ev.target.value = "";
+    }
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("sw.js").catch(() => {});
+    }
+
+    switchPage("login");
+  </script>
+</body>
+</html>
