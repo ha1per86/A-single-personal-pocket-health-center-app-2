@@ -1,10 +1,24 @@
 {
   "name": "LechilkaGPT",
   "short_name": "LechilkaGPT",
+  "description": "Локальный дневник здоровья: глюкоза, питание, шаги, сон, аллергии и медицинские записи.",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#f3f7f6",
   "theme_color": "#0f766e",
   "orientation": "portrait",
-  "icons": []
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
 }
