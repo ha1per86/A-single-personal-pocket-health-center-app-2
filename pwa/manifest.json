@@ -1,0 +1,10 @@
+{
+  "name": "LechilkaGPT",
+  "short_name": "LechilkaGPT",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f3f7f6",
+  "theme_color": "#0f766e",
+  "orientation": "portrait",
+  "icons": []
+}
